@@ -73,6 +73,61 @@ ApplicationWindow {
                     }
                 }
 
+                // G HUB-style Dual Mode Switch (Software Live Mode vs Onboard Memory Mode)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: modeCol.implicitHeight + 16
+                    radius: 10
+                    color: cardColor
+                    border.color: borderColor
+
+                    ColumnLayout {
+                        id: modeCol
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 6
+
+                        Label {
+                            text: "工作模式"
+                            font.pixelSize: 10
+                            opacity: 0.65
+                            color: textColor
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Button {
+                                Layout.fillWidth: true
+                                checkable: true
+                                checked: !appController.onboardMemoryMode
+                                highlighted: checked
+                                text: "软件实时"
+                                font.pixelSize: 12
+                                onClicked: appController.onboardMemoryMode = false
+                            }
+                            Button {
+                                Layout.fillWidth: true
+                                checkable: true
+                                checked: appController.onboardMemoryMode
+                                highlighted: checked
+                                text: "板载内存"
+                                font.pixelSize: 12
+                                onClicked: appController.onboardMemoryMode = true
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: appController.onboardMemoryMode
+                                  ? "读取板载 Flash，退出软件也生效"
+                                  : "RGB / DPI / 回报率全部实时生效"
+                            font.pixelSize: 10
+                            opacity: 0.65
+                            color: textColor
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+
                 // Active profile quick selector
                 Rectangle {
                     Layout.fillWidth: true
@@ -221,9 +276,9 @@ ApplicationWindow {
                 // Primary onboard write CTA
                 Button {
                     Layout.fillWidth: true
-                    height: 42
-                    highlighted: true
-                    text: "写入板载内存"
+                    height: 40
+                    highlighted: appController.onboardMemoryMode
+                    text: appController.onboardMemoryMode ? "写入板载内存" : "同步备份到板载"
                     font.bold: true
                     onClicked: appController.applyActiveProfileToHardware(true)
                 }

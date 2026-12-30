@@ -23,6 +23,7 @@ TrayManager::TrayManager(core::AppController* controller, QWindow* mainWindow, Q
     connect(m_controller, &core::AppController::profilesChanged, this, &TrayManager::rebuildMenu);
     connect(m_controller, &core::AppController::activeProfileChanged, this, &TrayManager::rebuildMenu);
     connect(m_controller, &core::AppController::deviceStateChanged, this, &TrayManager::rebuildMenu);
+    connect(m_controller, &core::AppController::modeChanged, this, &TrayManager::rebuildMenu);
 
     rebuildMenu();
     m_tray.show();
@@ -63,6 +64,23 @@ void TrayManager::rebuildMenu() {
     connect(openAct, &QAction::triggered, this, &TrayManager::showWindow);
 
     m_menu.addSeparator();
+
+    // Work mode switch (G HUB style)
+    QMenu* modeMenu = m_menu.addMenu(m_controller->onboardMemoryMode()
+                                         ? QStringLiteral("模式：板载内存模式")
+                                         : QStringLiteral("模式：软件实时模式"));
+    QAction* liveAct = modeMenu->addAction(QStringLiteral("软件实时模式 (Host Mode)"));
+    liveAct->setCheckable(true);
+    liveAct->setChecked(!m_controller->onboardMemoryMode());
+    connect(liveAct, &QAction::triggered, this, [this]() {
+        m_controller->setOnboardMemoryMode(false);
+    });
+    QAction* onboardAct = modeMenu->addAction(QStringLiteral("板载内存模式 (Onboard Mode)"));
+    onboardAct->setCheckable(true);
+    onboardAct->setChecked(m_controller->onboardMemoryMode());
+    connect(onboardAct, &QAction::triggered, this, [this]() {
+        m_controller->setOnboardMemoryMode(true);
+    });
 
     // Profiles submenu / quick switch
     QMenu* profilesMenu = m_menu.addMenu(QStringLiteral("切换预设 (%1)").arg(m_controller->activeProfileName()));

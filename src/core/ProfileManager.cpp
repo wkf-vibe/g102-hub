@@ -175,6 +175,7 @@ bool ProfileManager::load() {
     m_activeProfileId = root.value("activeProfileId").toString(QStringLiteral("default"));
     m_defaultProfileId = root.value("defaultProfileId").toString(QStringLiteral("default"));
     m_autoSwitchEnabled = root.value("autoSwitchEnabled").toBool(true);
+    m_onboardMemoryMode = root.value("onboardMemoryMode").toBool(false);
 
     for (const auto& pv : root.value("profiles").toArray()) {
         m_profiles.push_back(profileFromJson(pv.toObject()));
@@ -199,6 +200,7 @@ bool ProfileManager::save() const {
     root["activeProfileId"] = m_activeProfileId;
     root["defaultProfileId"] = m_defaultProfileId;
     root["autoSwitchEnabled"] = m_autoSwitchEnabled;
+    root["onboardMemoryMode"] = m_onboardMemoryMode;
     QJsonArray arr;
     for (const auto& p : m_profiles) arr.append(profileToJson(p));
     root["profiles"] = arr;

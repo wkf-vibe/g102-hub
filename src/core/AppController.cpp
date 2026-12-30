@@ -63,7 +63,18 @@ bool AppController::reconnectDevice() {
         m_firmwareVersion = summary.firmwareVersion.empty()
                                 ? QStringLiteral("HID++ %1.%2").arg(summary.protocolMajor).arg(summary.protocolMinor)
                                 : QString::fromStdString(summary.firmwareVersion);
-        setStatus(QStringLiteral("已连接 %1 (固件 %2)").arg(m_deviceName, m_firmwareVersion));
+        if (!onboardMemoryMode()) {
+            // Enter Host Mode so live DPI, polling rate, and 0x8071/0x8081 RGB updates apply immediately
+            m_protocol.setOnboardMode(false);
+            if (const auto* p = currentProfile()) {
+                m_protocol.applyProfile(*p, false);
+            }
+            setStatus(QStringLiteral("已连接 %1 — 软件实时模式 (Host Mode)").arg(m_deviceName));
+        } else {
+            m_protocol.setOnboardMode(true);
+            setStatus(QStringLiteral("已连接 %1 — 板载内存模式 (Onboard Mode)").arg(m_deviceName));
+        }
+        syncSoftwareEngineState();
         emit deviceStateChanged();
         return true;
     }
@@ -84,10 +95,15 @@ bool AppController::applyActiveProfileToHardware(bool writeToOnboard) {
     }
 
     const bool ok = m_protocol.applyProfile(*p, writeToOnboard);
+    if (writeToOnboard && !onboardMemoryMode()) {
+        // Return to Host Mode after saving onboard flash if user is in Software Live Mode
+        m_protocol.setOnboardMode(false);
+        m_protocol.applyProfile(*p, false);
+    }
     syncSoftwareEngineState();
     if (ok) {
         setStatus(writeToOnboard
-                      ? QStringLiteral("已将「%1」写入板载内存并立即生效").arg(p->name)
+                      ? QStringLiteral("已将「%1」写入板载内存").arg(p->name)
                       : QStringLiteral("已实时应用「%1」").arg(p->name));
     } else {
         setStatus(QStringLiteral("应用配置失败: %1").arg(QString::fromStdString(m_protocol.lastError())));
@@ -252,6 +268,32 @@ void AppController::setAutoSwitchEnabled(bool enabled) {
     }
 }
 
+void AppController::setOnboardMemoryMode(bool onboard) {
+    if (m_profileManager.onboardMemoryMode() == onboard) {
+        return;
+    }
+    m_profileManager.setOnboardMemoryMode(onboard);
+    m_profileManager.save();
+    emit modeChanged();
+
+    if (!m_connected && !reconnectDevice()) {
+        return;
+    }
+
+    if (onboard) {
+        m_softwareRgb.stop();
+        m_protocol.setOnboardMode(true);
+        setStatus(QStringLiteral("已切换至「板载内存模式」：鼠标按内部 Flash 配置运行，退出软件依然生效"));
+    } else {
+        m_protocol.setOnboardMode(false);
+        if (const auto* p = currentProfile()) {
+            m_protocol.applyProfile(*p, false);
+        }
+        syncSoftwareEngineState();
+        setStatus(QStringLiteral("已切换至「软件实时模式」：DPI、回报率与 RGB 灯效全部毫秒级实时生效"));
+    }
+}
+
 QString AppController::autostartFilePath() const {
     const QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
     return configDir + QStringLiteral("/autostart/g102-hub.desktop");
@@ -362,7 +404,12 @@ void AppController::syncRgbToDevice() {
     const auto* p = currentProfile();
     if (!p) return;
     syncSoftwareEngineState();
-    if (m_connected && p->rgb.mode != RgbMode::SoftwareFlow) {
+    if (!m_connected) return;
+    if (onboardMemoryMode()) {
+        setStatus(QStringLiteral("当前为板载内存模式：切回「软件实时模式」可实时预览，或点左下角写入板载"));
+        return;
+    }
+    if (p->rgb.mode != RgbMode::SoftwareFlow) {
         if (!m_protocol.applyHardwareRgb(p->rgb, true)) {
             setStatus(QStringLiteral("实时同步 RGB 失败: %1").arg(QString::fromStdString(m_protocol.lastError())));
         }
@@ -371,7 +418,7 @@ void AppController::syncRgbToDevice() {
 
 void AppController::syncSoftwareEngineState() {
     const auto* p = currentProfile();
-    if (!p) {
+    if (!p || onboardMemoryMode()) {
         m_softwareRgb.stop();
         return;
     }

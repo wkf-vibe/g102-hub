@@ -35,6 +35,7 @@ class AppController : public QObject {
     Q_PROPERTY(bool autoSwitchEnabled READ autoSwitchEnabled WRITE setAutoSwitchEnabled NOTIFY automationChanged)
     Q_PROPERTY(bool autostartEnabled READ autostartEnabled WRITE setAutostartEnabled NOTIFY automationChanged)
     Q_PROPERTY(bool kwinScriptInstalled READ kwinScriptInstalled NOTIFY automationChanged)
+    Q_PROPERTY(bool onboardMemoryMode READ onboardMemoryMode WRITE setOnboardMemoryMode NOTIFY modeChanged)
 
     // Sensitivity (DPI & Report Rate)
     Q_PROPERTY(QVariantList dpiLevels READ dpiLevelsVariant NOTIFY activeProfileChanged)
@@ -83,6 +84,8 @@ public:
     bool autoSwitchEnabled() const { return m_profileManager.autoSwitchEnabled(); }
     bool autostartEnabled() const;
     bool kwinScriptInstalled() const;
+    bool onboardMemoryMode() const { return m_profileManager.onboardMemoryMode(); }
+    void setOnboardMemoryMode(bool onboard);
 
     QVariantList dpiLevelsVariant() const;
     int activeDpiIndex() const;
@@ -167,6 +170,7 @@ signals:
     void profilesChanged();
     void activeProfileChanged();
     void automationChanged();
+    void modeChanged();
     void previewZonesChanged();
     void selectedButtonChanged();
 

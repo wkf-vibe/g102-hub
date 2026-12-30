@@ -30,6 +30,9 @@ public:
     bool autoSwitchEnabled() const { return m_autoSwitchEnabled; }
     void setAutoSwitchEnabled(bool enabled) { m_autoSwitchEnabled = enabled; }
 
+    bool onboardMemoryMode() const { return m_onboardMemoryMode; }
+    void setOnboardMemoryMode(bool onboard) { m_onboardMemoryMode = onboard; }
+
     MouseProfile& createProfile(const QString& name);
     bool deleteProfile(const QString& id);
 
@@ -45,6 +48,7 @@ private:
     QString m_activeProfileId = QStringLiteral("default");
     QString m_defaultProfileId = QStringLiteral("default");
     bool m_autoSwitchEnabled = true;
+    bool m_onboardMemoryMode = false; // false = Software Host Mode (G HUB default), true = Onboard Memory Mode
 };
 
 } // namespace g102::core
