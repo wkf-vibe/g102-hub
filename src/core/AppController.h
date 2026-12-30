@@ -209,7 +209,7 @@ private:
     QString m_firmwareVersion = QStringLiteral("-");
     QString m_statusMessage;
     QString m_lastActiveWindow;
-    int m_selectedButtonIndex = 0;
+    int m_selectedButtonIndex = -1;
 
     std::array<QColor, 3> m_previewZones{
         QColor(0x00, 0xD2, 0xFF),

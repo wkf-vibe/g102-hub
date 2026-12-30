@@ -7,7 +7,7 @@ ScrollView {
     clip: true
     contentWidth: availableWidth
 
-    readonly property var currentButton: (appController.buttons.length > appController.selectedButtonIndex)
+    readonly property var currentButton: (appController.selectedButtonIndex >= 0 && appController.selectedButtonIndex < appController.buttons.length)
                                          ? appController.buttons[appController.selectedButtonIndex]
                                          : null
     readonly property var keyList: appController.commonKeyboardKeys()
@@ -57,8 +57,22 @@ ScrollView {
             }
         }
 
+        // Empty state hint when no button is selected yet
+        GroupBox {
+            visible: currentButton === null
+            Layout.fillWidth: true
+
+            Label {
+                anchors.fill: parent
+                text: "请点击左侧鼠标示意图或上方任意按键槽位开始自定义绑定。"
+                opacity: 0.7
+                wrapMode: Text.WordWrap
+            }
+        }
+
         // Action editor for selected button
         GroupBox {
+            visible: currentButton !== null
             title: currentButton ? ("编辑：" + currentButton.slotName) : "编辑按键"
             Layout.fillWidth: true
 

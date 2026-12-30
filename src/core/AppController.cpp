@@ -267,7 +267,7 @@ QVariantList AppController::buttonsVariant() const {
 }
 
 void AppController::setSelectedButtonIndex(int idx) {
-    const int clamped = std::clamp(idx, 0, kButtonCount - 1);
+    const int clamped = std::clamp(idx, -1, kButtonCount - 1);
     if (m_selectedButtonIndex != clamped) {
         m_selectedButtonIndex = clamped;
         emit selectedButtonChanged();

@@ -302,6 +302,7 @@ ApplicationWindow {
                     id: mouseShowcase
                     Layout.preferredWidth: 310
                     Layout.fillHeight: true
+                    selectedButton: currentTab === 2 ? appController.selectedButtonIndex : -1
                     onButtonClicked: function(idx) {
                         if (currentTab !== 2) {
                             currentTab = 2;
