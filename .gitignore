@@ -1,0 +1,17 @@
+build/
+build-*/
+CMakeUserPresets.json
+.cache/
+*.o
+*.a
+*.so
+*.pkg.tar.*
+src/
+!src/
+packaging/src/
+packaging/pkg/
+packaging/*.tar.*
+.vscode/
+.idea/
+*.swp
+*~
