@@ -235,25 +235,29 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool /*persist*/
         return false;
     }
     const uint8_t featIdx = *featIdxOpt;
-    // On G102 LIGHTSYNC (0x8071), p[15]=0x01 commits the effect immediately to the LEDs.
-    const uint8_t applyNowByte = 0x01;
     const uint16_t speed = static_cast<uint16_t>(std::clamp(rgb.speedMs, 1000, 20000));
-    const uint8_t brightness = static_cast<uint8_t>(std::clamp(rgb.brightness, 0, 100));
+    const uint8_t brightness = static_cast<uint8_t>(std::clamp(rgb.brightness, 1, 100));
+
+    // Enable software lighting control on G102 LIGHTSYNC (OpenRGB: 11 FF 0E 50 01 03 07)
+    const std::array<uint8_t, 3> enableSw{0x01, 0x03, 0x07};
+    m_hidpp.request(featIdx, 0x05, enableSw, 100);
 
     if (rgb.mode == core::RgbMode::TripleBlend) {
         return setLightsyncZonesDirect(rgb.zoneColors, rgb.brightness);
     }
 
-    // Release 0x8081 direct software override so 0x8071 hardware effects take effect immediately
-    const std::array<uint8_t, 2> hwCtrl{0x00, 0x00};
-    m_hidpp.request(featIdx, 0x07, hwCtrl, 150);
-
+    // Exact packet layout verified against OpenRGB LogitechG203LController.cpp:
+    //   usb_buf[0..3] = 11 FF 0E 1A  (featIdx=0x0E, fn=0x01)
+    //   params[0] (buf[0x04]) = 0x00
+    //   params[1] (buf[0x05]) = mode (0=Off, 1=Static, 2=Cycle, 3=Wave, 4=Breathing, 6=ColorMixing)
+    //   params[2..4] (buf[0x06..0x08]) = R, G, B
+    //   params[12] (buf[0x10]) = 0x01 (END / APPLY BYTE)
     std::array<uint8_t, 16> p{};
-    p[0] = 0x00; // cluster 0
+    p[0] = 0x00;
+
     switch (rgb.mode) {
         case core::RgbMode::Off: {
             p[1] = 0x00;
-            p[15] = applyNowByte;
             break;
         }
         case core::RgbMode::Solid: {
@@ -262,43 +266,41 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool /*persist*/
             p[2] = static_cast<uint8_t>(c.red());
             p[3] = static_cast<uint8_t>(c.green());
             p[4] = static_cast<uint8_t>(c.blue());
-            p[15] = applyNowByte;
+            p[5] = 0x02; // buf[0x09] = 0x02 for STATIC
             break;
         }
         case core::RgbMode::Cycle: {
             p[1] = 0x02;
-            p[7] = static_cast<uint8_t>((speed >> 8) & 0xFF);
-            p[8] = static_cast<uint8_t>(speed & 0xFF);
-            p[9] = brightness;
-            p[15] = applyNowByte;
+            p[7] = static_cast<uint8_t>((speed >> 8) & 0xFF); // buf[0x0B]
+            p[8] = static_cast<uint8_t>(speed & 0xFF);        // buf[0x0C]
+            p[9] = brightness;                                 // buf[0x0D]
+            break;
+        }
+        case core::RgbMode::Wave: {
+            p[1] = 0x03;
+            p[8] = static_cast<uint8_t>(speed & 0xFF);        // buf[0x0C]
+            p[9] = (rgb.waveDirection == core::WaveDirection::RightToLeft) ? 0x06 : 0x01; // buf[0x0D]
+            p[10] = brightness;                                // buf[0x0E]
+            p[11] = static_cast<uint8_t>((speed >> 8) & 0xFF); // buf[0x0F]
             break;
         }
         case core::RgbMode::Breathing: {
             const QColor c = rgb.primaryColor;
-            p[1] = 0x03;
+            p[1] = 0x04;
             p[2] = static_cast<uint8_t>(c.red());
             p[3] = static_cast<uint8_t>(c.green());
             p[4] = static_cast<uint8_t>(c.blue());
-            p[5] = static_cast<uint8_t>((speed >> 8) & 0xFF);
-            p[6] = static_cast<uint8_t>(speed & 0xFF);
-            p[8] = brightness;
-            p[15] = applyNowByte;
-            break;
-        }
-        case core::RgbMode::Wave: {
-            // G102 LIGHTSYNC hardware color wave
-            p[1] = 0x04;
-            p[8] = static_cast<uint8_t>((speed >> 8) & 0xFF);
-            p[9] = static_cast<uint8_t>(speed & 0xFF);
-            p[10] = (rgb.waveDirection == core::WaveDirection::RightToLeft) ? 0x06 : 0x01;
-            p[11] = brightness;
-            p[15] = applyNowByte;
+            p[5] = static_cast<uint8_t>((speed >> 8) & 0xFF); // buf[0x09]
+            p[6] = static_cast<uint8_t>(speed & 0xFF);        // buf[0x0A]
+            p[8] = brightness;                                 // buf[0x0C]
             break;
         }
         case core::RgbMode::TripleBlend:
         case core::RgbMode::SoftwareFlow:
             return setLightsyncZonesDirect(rgb.zoneColors, rgb.brightness);
     }
+
+    p[12] = 0x01; // buf[0x10] = 0x01 (END / APPLY BYTE)
 
     auto r = m_hidpp.request(featIdx, 0x01, p);
     if (!r.ok) {
@@ -316,42 +318,38 @@ bool G102Protocol::setLightsyncZonesDirect(const std::array<QColor, 3>& zones, i
     const QColor c1 = scaleColor(zones[1], brightness);
     const QColor c2 = scaleColor(zones[2], brightness);
 
-    // Enable software RGB override on 0x8071 (cluster 0, swControl=1)
+    // Ensure software lighting control is active (OpenRGB: 11 FF 0E 50 01 03 07)
     if (feat8071) {
-        const std::array<uint8_t, 2> swCtrl{0x00, 0x01};
-        m_hidpp.sendRawLong(*feat8071, 0x07, swCtrl);
+        const std::array<uint8_t, 3> enableSw{0x01, 0x03, 0x07};
+        m_hidpp.sendRawLong(*feat8071, 0x05, enableSw);
     }
 
     if (feat8081) {
-        // 0x8081 (PerKeyLightingV2) fn=0x06 sets individual LED/zone colors (id, R, G, B) up to 4 per packet
-        // G102 LIGHTSYNC has 3 zones: 0x01 (left), 0x02 (center), 0x03 (right)
+        // Exact packet from OpenRGB LogitechG203LController::SetDevice:
+        //   11 FF 12 1A  01 R0 G0 B0  02 R1 G1 B1  03 R2 G2 B2  FF 00 00 00
+        // followed by SendApply:
+        //   11 FF 12 7A  00 ...
         std::array<uint8_t, 16> p{};
         p[0] = 0x01; p[1] = static_cast<uint8_t>(c0.red()); p[2] = static_cast<uint8_t>(c0.green()); p[3] = static_cast<uint8_t>(c0.blue());
         p[4] = 0x02; p[5] = static_cast<uint8_t>(c1.red()); p[6] = static_cast<uint8_t>(c1.green()); p[7] = static_cast<uint8_t>(c1.blue());
         p[8] = 0x03; p[9] = static_cast<uint8_t>(c2.red()); p[10] = static_cast<uint8_t>(c2.green()); p[11] = static_cast<uint8_t>(c2.blue());
-        p[12] = 0xFF; // end marker
-        if (!m_hidpp.sendRawLong(feat8081->index, 0x06, p)) {
-            m_lastError = m_transport.lastError();
+        p[12] = 0xFF;
+
+        auto rSet = m_hidpp.request(feat8081->index, 0x01, p, 50);
+        if (!rSet.ok) {
+            m_lastError = rSet.errorMessage;
             return false;
         }
-        // fn=0x07 commits the updated LED frame immediately
-        const std::array<uint8_t, 1> commit{0x00};
-        return m_hidpp.sendRawLong(feat8081->index, 0x07, commit);
+        auto rApply = m_hidpp.request(feat8081->index, 0x07, {}, 50);
+        if (!rApply.ok) {
+            m_lastError = rApply.errorMessage;
+            return false;
+        }
+        return true;
     }
 
-    if (!feat8071) {
-        m_lastError = "设备不支持 0x8071/0x8081 RGB 控制特征";
-        return false;
-    }
-
-    // Fallback: apply center color as solid immediately
-    std::array<uint8_t, 16> p{};
-    p[0] = 0x00; p[1] = 0x01;
-    p[2] = static_cast<uint8_t>(c1.red());
-    p[3] = static_cast<uint8_t>(c1.green());
-    p[4] = static_cast<uint8_t>(c1.blue());
-    p[15] = 0x01;
-    return m_hidpp.sendRawLong(*feat8071, 0x01, p);
+    m_lastError = "设备不支持 0x8081 三区直接控制特征";
+    return false;
 }
 
 std::optional<uint8_t> G102Protocol::getOnboardMode() {
