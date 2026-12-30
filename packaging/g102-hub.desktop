@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=G102 Hub
+GenericName=Mouse Configuration
+Comment=Logitech G102 LIGHTSYNC 原生控制端
+Exec=g102-hub
+Icon=input-mouse
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+Keywords=logitech;g102;g203;mouse;dpi;rgb;lightsync;
+StartupWMClass=g102-hub

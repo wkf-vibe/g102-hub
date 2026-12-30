@@ -1,7 +1,9 @@
+#include "core/ProfileManager.h"
 #include "core/ProfileTypes.h"
 #include "hid/Crc16.h"
 #include "hid/G102Protocol.h"
 
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 using namespace g102::core;
@@ -73,24 +75,52 @@ private slots:
     }
 
     void testPatchOnboardSectorPreservesUnknownAndComputesCrc() {
-        std::vector<uint8_t> existing(256, 0x5A);
+        std::vector<uint8_t> existing(255, 0x5A);
         MouseProfile p = MouseProfile::createDefault();
         p.dpi.levels = {800, 1600};
         p.dpi.reportRateHz = 500;
         std::array<std::pair<uint8_t, uint8_t>, kButtonCount> macroAddrs{};
 
         auto patched = G102Protocol::patchOnboardProfileSector(existing, p, macroAddrs);
-        QCOMPARE(patched.size(), static_cast<size_t>(256));
+        QCOMPARE(patched.size(), static_cast<size_t>(255));
         QCOMPARE(patched[0x00], static_cast<uint8_t>(2)); // 500 Hz = 2 ms
         // Little-endian 800 = 0x0320
         QCOMPARE(patched[0x03], static_cast<uint8_t>(0x20));
         QCOMPARE(patched[0x04], static_cast<uint8_t>(0x03));
+        // Button 0 at 0x20 = Left click (80 01 00 01)
+        QCOMPARE(patched[0x20], static_cast<uint8_t>(0x80));
+        QCOMPARE(patched[0x23], static_cast<uint8_t>(0x01));
+        // Button 5 at 0x34 = DPI Cycle (90 05 FF FF)
+        QCOMPARE(patched[0x34], static_cast<uint8_t>(0x90));
+        QCOMPARE(patched[0x35], static_cast<uint8_t>(0x05));
         // Untouched byte in reserved area stays 0x5A
         QCOMPARE(patched[0xA0], static_cast<uint8_t>(0x5A));
-        // Verify trailing CRC16
-        const uint16_t expectedCrc = crc16Ccitt(std::span<const uint8_t>(patched.data(), 254));
-        const uint16_t actualCrc = static_cast<uint16_t>((static_cast<uint16_t>(patched[254]) << 8) | patched[255]);
+        // Verify trailing CRC16 at [253..254]
+        const uint16_t expectedCrc = crc16Ccitt(std::span<const uint8_t>(patched.data(), 253));
+        const uint16_t actualCrc = static_cast<uint16_t>((static_cast<uint16_t>(patched[253]) << 8) | patched[254]);
         QCOMPARE(actualCrc, expectedCrc);
+    }
+
+    void testProfileManagerPersistenceAndWindowMatch() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("profiles.json");
+
+        ProfileManager pm(path);
+        QVERIFY(pm.load());
+        QCOMPARE(static_cast<int>(pm.profiles().size()), 1);
+
+        auto& game = pm.createProfile("FPS 竞技");
+        game.dpi.levels = {400, 800};
+        game.appMatchers = {"steam_app_730", "cs2"};
+        const QString gameId = game.id;
+        QVERIFY(pm.save());
+
+        ProfileManager pm2(path);
+        QVERIFY(pm2.load());
+        QCOMPARE(static_cast<int>(pm2.profiles().size()), 2);
+        QCOMPARE(pm2.matchProfileForWindow("steam_app_730"), gameId);
+        QCOMPARE(pm2.matchProfileForWindow("firefox"), pm2.defaultProfileId());
     }
 };
 

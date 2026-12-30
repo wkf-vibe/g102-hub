@@ -370,25 +370,34 @@ std::optional<std::vector<uint8_t>> G102Protocol::readSector(uint16_t sectorInde
         m_lastError = "设备不支持 0x8100 Onboard Profiles";
         return std::nullopt;
     }
-    if (sectorSize == 0 || (sectorSize % 16) != 0) {
+    if (sectorSize < 16) {
         m_lastError = "无效的扇区大小";
         return std::nullopt;
     }
 
     std::vector<uint8_t> data(sectorSize, 0);
-    for (uint16_t offset = 0; offset < sectorSize; offset = static_cast<uint16_t>(offset + 16)) {
+    for (uint16_t offset = 0; offset < sectorSize;) {
+        // Firmware rejects memoryRead if (offset + 16 > sectorSize), e.g. sectorSize=255.
+        // Overlap the final 16-byte read at (sectorSize - 16) to stay within bounds.
+        const uint16_t readOffset = (offset + 16 > sectorSize)
+                                        ? static_cast<uint16_t>(sectorSize - 16)
+                                        : offset;
         const std::array<uint8_t, 4> p{
             static_cast<uint8_t>((sectorIndex >> 8) & 0xFF),
             static_cast<uint8_t>(sectorIndex & 0xFF),
-            static_cast<uint8_t>((offset >> 8) & 0xFF),
-            static_cast<uint8_t>(offset & 0xFF),
+            static_cast<uint8_t>((readOffset >> 8) & 0xFF),
+            static_cast<uint8_t>(readOffset & 0xFF),
         };
         auto r = m_hidpp.request(feat->index, 0x05, p);
         if (!r.ok || r.paramLen < 16) {
             m_lastError = "读取板载扇区失败: " + r.errorMessage;
             return std::nullopt;
         }
-        std::copy_n(r.params.begin(), 16, data.begin() + offset);
+        std::copy_n(r.params.begin(), 16, data.begin() + readOffset);
+        if (readOffset + 16 >= sectorSize) {
+            break;
+        }
+        offset = static_cast<uint16_t>(offset + 16);
     }
     return data;
 }
@@ -473,17 +482,18 @@ EncodedButton G102Protocol::encodeButtonBinding(const core::ButtonBinding& bindi
             };
             break;
         case core::ButtonActionType::Special: {
-            // Special function: [0x90, specialCode, 0x00, 0x00]
-            uint8_t code = 0x06; // DPI cycle default
+            // G102 LIGHTSYNC (profileFormatId=0x04) special function: [0x90, specialCode, 0xFF, 0xFF]
+            // Verified from live sector 1 dump: DPI Cycle = 90 05 FF FF
+            uint8_t code = 0x05; // DPI cycle default
             switch (static_cast<core::SpecialAction>(binding.code)) {
-                case core::SpecialAction::DpiUp: code = 0x04; break;
-                case core::SpecialAction::DpiDown: code = 0x05; break;
-                case core::SpecialAction::DpiCycle: code = 0x06; break;
-                case core::SpecialAction::DpiDefault: code = 0x07; break;
-                case core::SpecialAction::DpiShift: code = 0x08; break;
+                case core::SpecialAction::DpiUp: code = 0x01; break;
+                case core::SpecialAction::DpiDown: code = 0x02; break;
+                case core::SpecialAction::DpiCycle: code = 0x05; break;
+                case core::SpecialAction::DpiDefault: code = 0x03; break;
+                case core::SpecialAction::DpiShift: code = 0x04; break;
                 case core::SpecialAction::ProfileCycle: code = 0x0E; break;
             }
-            out.bytes = {0x90, code, 0x00, 0x00};
+            out.bytes = {0x90, code, 0xFF, 0xFF};
             break;
         }
         case core::ButtonActionType::Macro:
@@ -576,16 +586,16 @@ std::vector<uint8_t> G102Protocol::patchOnboardProfileSector(
     const std::vector<uint8_t>& existingSector,
     const core::MouseProfile& profile,
     const std::array<std::pair<uint8_t, uint8_t>, core::kButtonCount>& macroAddrs) {
-    // Standard 256-byte profile sector layout for G102/G203 (0x8100):
+    // Verified 255-byte profile sector layout for G102 LIGHTSYNC (0x8100, profileFormatId=0x04):
     //   0x00: report_rate (ms: 1,2,4,8)
     //   0x01: default_dpi_index
     //   0x02: switched_dpi_index
     //   0x03..0x0C: 5 x uint16_t little-endian DPI slots (strictly contiguous, trailing 0s)
-    //   0x40..0x57: 6 x 4-byte button bindings
-    //   0xFE..0xFF: CRC16-CCITT (big-endian) of bytes [0x00..0xFD]
+    //   0x20..0x37: 6 x 4-byte button bindings
+    //   0xFD..0xFE: CRC16-CCITT (big-endian) of bytes [0x00..0xFC]
     std::vector<uint8_t> sector = existingSector;
-    if (sector.size() < 256) {
-        sector.resize(256, 0x00);
+    if (sector.size() < 255) {
+        sector.resize(255, 0xFF);
     }
 
     const core::DpiConfig dpi = core::sanitizeDpiConfig(profile.dpi);
@@ -603,7 +613,7 @@ std::vector<uint8_t> G102Protocol::patchOnboardProfileSector(
 
     for (int b = 0; b < core::kButtonCount; ++b) {
         const auto enc = encodeButtonBinding(profile.buttons[b], macroAddrs[b].first, macroAddrs[b].second);
-        const size_t base = 0x40 + static_cast<size_t>(b) * 4;
+        const size_t base = 0x20 + static_cast<size_t>(b) * 4;
         std::copy_n(enc.bytes.begin(), 4, sector.begin() + base);
     }
 
@@ -634,7 +644,7 @@ bool G102Protocol::applyProfile(const core::MouseProfile& profile, bool writeToO
 
     // 3. Onboard profile sector Read-Modify-Write
     if (writeToOnboard) {
-        if (auto memInfo = readOnboardMemoryInfo(); memInfo && memInfo->sectorSize >= 256) {
+        if (auto memInfo = readOnboardMemoryInfo(); memInfo && memInfo->sectorSize >= 255) {
             // Read profile 0 sector (sector 1 on standard G102/G203 layout; sector 0 is directory)
             if (auto currentSector = readSector(1, memInfo->sectorSize)) {
                 std::array<std::pair<uint8_t, uint8_t>, core::kButtonCount> macroAddrs{};

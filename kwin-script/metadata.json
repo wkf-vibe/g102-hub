@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "g102hub-window-watcher",
+        "Name": "G102 Hub Active Window Watcher",
+        "Description": "Zero-polling Wayland active window notifier for G102 Hub profile auto-switching",
+        "Version": "0.1.0",
+        "License": "MIT",
+        "Authors": [
+            {
+                "Name": "G102 Hub"
+            }
+        ]
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

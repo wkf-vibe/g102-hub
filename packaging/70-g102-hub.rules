@@ -1,0 +1,4 @@
+# Logitech G102 / G203 LIGHTSYNC (046d:c092) hidraw udev rule
+# Must be numbered < 73 so systemd's 73-seat-late.rules applies TAG+="uaccess" ACLs.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c092", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c092", MODE="0660", TAG+="uaccess"

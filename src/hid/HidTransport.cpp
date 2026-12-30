@@ -128,7 +128,7 @@ bool HidapiTransport::open(const std::string& path) {
         }
     }
 
-    m_impl->error = "检测到 G102 LIGHTSYNC，但无权限打开 /dev/hidraw*，请先安装 99-g102-hub.rules udev 规则";
+    m_impl->error = "检测到 G102 LIGHTSYNC，但无权限打开 /dev/hidraw*，请先安装 70-g102-hub.rules udev 规则";
     return false;
 }
 

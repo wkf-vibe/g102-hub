@@ -47,6 +47,16 @@ int main() {
                     o.memoryModelId, o.profileFormatId, o.macroFormatId);
         std::printf("  profiles=%u (oob=%u) buttons=%u sectors=%u sectorSize=%u\n",
                     o.profileCount, o.profileCountOob, o.buttonCount, o.sectorCount, o.sectorSize);
+        if (auto sec1 = proto.readSector(1, o.sectorSize)) {
+            std::printf("\n--- 扇区 1 前 96 字节 (只读) ---\n");
+            for (size_t i = 0; i < std::min<size_t>(96, sec1->size()); ++i) {
+                if (i % 16 == 0) std::printf("  %02zX: ", i);
+                std::printf("%02X ", (*sec1)[i]);
+                if (i % 16 == 15) std::printf("\n");
+            }
+            const uint16_t storedCrc = static_cast<uint16_t>((static_cast<uint16_t>((*sec1)[sec1->size() - 2]) << 8) | (*sec1)[sec1->size() - 1]);
+            std::printf("  末尾 CRC16: stored=0x%04X\n", storedCrc);
+        }
     }
 
     return 0;
