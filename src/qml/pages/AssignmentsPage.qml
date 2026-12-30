@@ -20,14 +20,18 @@ ScrollView {
         ColumnLayout {
             spacing: 4
             Label {
-                text: "按键分配与板载宏编辑器"
+                text: "按键分配与实时宏编辑器"
                 font.pixelSize: 20
                 font.bold: true
             }
             Label {
-                text: "点击左侧鼠标俯视图或下方列表选择按键。修改完成后点击左下角「写入板载内存」立即固化至硬件。"
+                text: appController.onboardMemoryMode
+                      ? "当前为板载内存模式：修改完成后点击左下角「写入板载内存」固化到硬件。"
+                      : (appController.softwareInputRunning
+                         ? "✓ 软件实时改键与宏引擎运行中：任意按键映射与宏（含按住循环 / 开关循环）修改后立即生效，无需写入板载。"
+                         : ("⚠ 软件实时引擎未启动：" + appController.softwareInputError))
                 font.pixelSize: 12
-                opacity: 0.7
+                opacity: 0.8
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
@@ -176,11 +180,31 @@ ScrollView {
                     }
                 }
 
-                // 4: Visual Onboard Macro Editor
+                // 4: Visual Macro Editor (supports live software trigger modes & onboard playback)
                 ColumnLayout {
                     visible: actionTypeCombo.currentIndex === 4
                     Layout.fillWidth: true
                     spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label { text: "触发方式：" }
+                        Repeater {
+                            model: [
+                                { id: 0, name: "单次执行" },
+                                { id: 1, name: "按住循环" },
+                                { id: 2, name: "开关循环" }
+                            ]
+                            Button {
+                                checkable: true
+                                checked: currentButton && currentButton.macroTrigger === modelData.id
+                                highlighted: checked
+                                text: modelData.name
+                                onClicked: appController.setMacroTriggerMode(appController.selectedButtonIndex, modelData.id)
+                            }
+                        }
+                    }
 
                     RowLayout {
                         Layout.fillWidth: true

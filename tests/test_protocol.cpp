@@ -1,3 +1,4 @@
+#include "core/HidKeyMap.h"
 #include "core/ProfileManager.h"
 #include "core/ProfileTypes.h"
 #include "hid/Crc16.h"
@@ -121,6 +122,14 @@ private slots:
         QCOMPARE(static_cast<int>(pm2.profiles().size()), 2);
         QCOMPARE(pm2.matchProfileForWindow("steam_app_730"), gameId);
         QCOMPARE(pm2.matchProfileForWindow("firefox"), pm2.defaultProfileId());
+    }
+
+    void testHidKeyMapConversions() {
+        QCOMPARE(hidKeyToLinuxKey(0x04), static_cast<uint16_t>(KEY_A));
+        QCOMPARE(hidKeyToLinuxKey(0x28), static_cast<uint16_t>(KEY_ENTER));
+        QCOMPARE(hidMediaToLinuxKey(0x00CD), static_cast<uint16_t>(KEY_PLAYPAUSE));
+        QCOMPARE(mouseButtonToLinuxCode(4), static_cast<uint16_t>(BTN_SIDE));
+        QCOMPARE(linuxButtonToSlotIndex(BTN_EXTRA), 4);
     }
 };
 

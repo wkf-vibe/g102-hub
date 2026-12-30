@@ -29,10 +29,10 @@ if command -v kwriteconfig6 >/dev/null 2>&1; then
 fi
 
 echo "==> [4/4] 检查 udev 权限规则 (/etc/udev/rules.d/70-g102-hub.rules)..."
-if [ ! -f /etc/udev/rules.d/70-g102-hub.rules ]; then
-    pkexec sh -c "install -Dm644 '$ROOT_DIR/packaging/70-g102-hub.rules' /etc/udev/rules.d/70-g102-hub.rules && udevadm control --reload-rules && udevadm trigger --action=change --subsystem-match=hidraw"
+if [ ! -f /etc/udev/rules.d/70-g102-hub.rules ] || ! cmp -s "$ROOT_DIR/packaging/70-g102-hub.rules" /etc/udev/rules.d/70-g102-hub.rules; then
+    pkexec sh -c "install -Dm644 '$ROOT_DIR/packaging/70-g102-hub.rules' /etc/udev/rules.d/70-g102-hub.rules && udevadm control --reload-rules && udevadm trigger --action=change --subsystem-match=hidraw && udevadm trigger --action=change --subsystem-match=input && udevadm trigger --action=change --subsystem-match=misc"
 else
-    echo "    udev 规则已存在，跳过。"
+    echo "    udev 规则已是最新，跳过。"
 fi
 
 echo "==> 安装完成！你可以直接运行: $HOME/.local/bin/g102-hub"

@@ -38,11 +38,14 @@ target_link_libraries(g102_hid PUBLIC PkgConfig::HIDAPI Qt6::Core Qt6::Gui)
 # Main Qt6/QML desktop application
 qt_add_executable(g102-hub
     src/main.cpp
+    src/core/HidKeyMap.h
     src/core/ProfileTypes.h
     src/core/ProfileManager.h
     src/core/ProfileManager.cpp
     src/core/SoftwareRgbEngine.h
     src/core/SoftwareRgbEngine.cpp
+    src/core/SoftwareInputEngine.h
+    src/core/SoftwareInputEngine.cpp
     src/core/ActiveWindowService.h
     src/core/ActiveWindowService.cpp
     src/core/AppController.h

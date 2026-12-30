@@ -14,11 +14,21 @@ AppController::AppController(QObject* parent)
     : QObject(parent),
       m_protocol(m_transport),
       m_softwareRgb(this),
+      m_softwareInput(this),
       m_activeWindowService(this) {
     m_profileManager.load();
 
     connect(&m_softwareRgb, &SoftwareRgbEngine::frameReady,
             this, &AppController::onSoftwareRgbFrame);
+    connect(&m_softwareInput, &SoftwareInputEngine::runningChanged,
+            this, &AppController::softwareInputStateChanged);
+    connect(&m_softwareInput, &SoftwareInputEngine::errorOccurred,
+            this, [this](const QString& msg) {
+                emit softwareInputStateChanged();
+                setStatus(msg);
+            });
+    connect(&m_softwareInput, &SoftwareInputEngine::specialActionTriggered,
+            this, &AppController::onSpecialActionTriggered, Qt::QueuedConnection);
     connect(&m_activeWindowService, &ActiveWindowService::activeWindowChanged,
             this, &AppController::onActiveWindowChanged);
 
@@ -31,9 +41,11 @@ AppController::AppController(QObject* parent)
 
     reconnectDevice();
     syncSoftwareEngineState();
+    syncSoftwareInputState();
 }
 
 AppController::~AppController() {
+    m_softwareInput.stop();
     m_softwareRgb.stop();
     m_protocol.disconnect();
 }
@@ -75,6 +87,7 @@ bool AppController::reconnectDevice() {
             setStatus(QStringLiteral("已连接 %1 — 板载内存模式 (Onboard Mode)").arg(m_deviceName));
         }
         syncSoftwareEngineState();
+        syncSoftwareInputState();
         emit deviceStateChanged();
         return true;
     }
@@ -247,6 +260,7 @@ QVariantList AppController::buttonsVariant() const {
             steps.append(sm);
         }
         m["macroSteps"] = steps;
+        m["macroTrigger"] = static_cast<int>(b.macroTrigger);
         list.append(m);
     }
     return list;
@@ -282,6 +296,7 @@ void AppController::setOnboardMemoryMode(bool onboard) {
 
     if (onboard) {
         m_softwareRgb.stop();
+        m_softwareInput.stop();
         m_protocol.setOnboardMode(true);
         setStatus(QStringLiteral("已切换至「板载内存模式」：鼠标按内部 Flash 配置运行，退出软件依然生效"));
     } else {
@@ -290,7 +305,8 @@ void AppController::setOnboardMemoryMode(bool onboard) {
             m_protocol.applyProfile(*p, false);
         }
         syncSoftwareEngineState();
-        setStatus(QStringLiteral("已切换至「软件实时模式」：DPI、回报率与 RGB 灯效全部毫秒级实时生效"));
+        syncSoftwareInputState();
+        setStatus(QStringLiteral("已切换至「软件实时模式」：DPI、回报率、RGB 与改键/宏全部实时生效"));
     }
 }
 
@@ -425,6 +441,18 @@ void AppController::syncSoftwareEngineState() {
     m_softwareRgb.configure(p->rgb);
 }
 
+void AppController::syncSoftwareInputState() {
+    const auto* p = currentProfile();
+    if (!p || onboardMemoryMode()) {
+        m_softwareInput.stop();
+        return;
+    }
+    m_softwareInput.setBindings(p->buttons);
+    if (!m_softwareInput.isRunning()) {
+        m_softwareInput.start();
+    }
+}
+
 void AppController::setRgbMode(int mode) {
     auto* p = currentProfile();
     if (!p) return;
@@ -536,6 +564,7 @@ void AppController::setButtonBinding(int buttonIndex, int actionType, int code, 
     b.modifiers = static_cast<uint8_t>(modifiers & 0xFF);
     b.label = label;
     m_profileManager.save();
+    syncSoftwareInputState();
     emit activeProfileChanged();
 }
 
@@ -553,6 +582,7 @@ void AppController::addMacroStep(int buttonIndex, int stepType, int code, int mo
         p->buttons[buttonIndex].label = QStringLiteral("宏 (%1 步)").arg(p->buttons[buttonIndex].macroSteps.size());
     }
     m_profileManager.save();
+    syncSoftwareInputState();
     emit activeProfileChanged();
 }
 
@@ -563,6 +593,7 @@ void AppController::removeMacroStep(int buttonIndex, int stepIndex) {
     if (stepIndex < 0 || stepIndex >= static_cast<int>(steps.size())) return;
     steps.erase(steps.begin() + stepIndex);
     m_profileManager.save();
+    syncSoftwareInputState();
     emit activeProfileChanged();
 }
 
@@ -574,6 +605,7 @@ void AppController::moveMacroStep(int buttonIndex, int fromIndex, int toIndex) {
         toIndex < 0 || toIndex >= static_cast<int>(steps.size()) || fromIndex == toIndex) return;
     std::swap(steps[fromIndex], steps[toIndex]);
     m_profileManager.save();
+    syncSoftwareInputState();
     emit activeProfileChanged();
 }
 
@@ -582,6 +614,16 @@ void AppController::clearMacroSteps(int buttonIndex) {
     if (!p || buttonIndex < 0 || buttonIndex >= kButtonCount) return;
     p->buttons[buttonIndex].macroSteps.clear();
     m_profileManager.save();
+    syncSoftwareInputState();
+    emit activeProfileChanged();
+}
+
+void AppController::setMacroTriggerMode(int buttonIndex, int triggerMode) {
+    auto* p = currentProfile();
+    if (!p || buttonIndex < 0 || buttonIndex >= kButtonCount) return;
+    p->buttons[buttonIndex].macroTrigger = static_cast<MacroTriggerMode>(std::clamp(triggerMode, 0, 2));
+    m_profileManager.save();
+    syncSoftwareInputState();
     emit activeProfileChanged();
 }
 
@@ -591,6 +633,7 @@ void AppController::resetButtonToDefault(int buttonIndex) {
     const auto def = MouseProfile::createDefault();
     p->buttons[buttonIndex] = def.buttons[buttonIndex];
     m_profileManager.save();
+    syncSoftwareInputState();
     emit activeProfileChanged();
 }
 
@@ -607,6 +650,7 @@ void AppController::selectProfile(const QString& id, bool syncHardware) {
     } else {
         syncSoftwareEngineState();
     }
+    syncSoftwareInputState();
 }
 
 void AppController::createProfile(const QString& name) {
@@ -727,6 +771,56 @@ void AppController::onActiveWindowChanged(const QString& resourceClass, const QS
         selectProfile(targetId, true);
         setStatus(QStringLiteral("检测到窗口「%1」，已自动切换至「%2」")
                       .arg(resourceClass, activeProfileName()));
+    }
+}
+
+void AppController::onSpecialActionTriggered(int actionCode, bool pressed) {
+    auto* p = currentProfile();
+    if (!p) return;
+    const int count = static_cast<int>(p->dpi.levels.size());
+    if (count <= 0) return;
+
+    switch (static_cast<SpecialAction>(actionCode)) {
+        case SpecialAction::DpiUp:
+            if (pressed && p->dpi.activeIndex + 1 < count) {
+                setActiveDpiIndex(p->dpi.activeIndex + 1);
+            }
+            break;
+        case SpecialAction::DpiDown:
+            if (pressed && p->dpi.activeIndex > 0) {
+                setActiveDpiIndex(p->dpi.activeIndex - 1);
+            }
+            break;
+        case SpecialAction::DpiCycle:
+            if (pressed) {
+                setActiveDpiIndex((p->dpi.activeIndex + 1) % count);
+            }
+            break;
+        case SpecialAction::DpiDefault:
+            if (pressed) {
+                setActiveDpiIndex(p->dpi.defaultIndex);
+            }
+            break;
+        case SpecialAction::DpiShift:
+            if (pressed) {
+                m_dpiBeforeShift = p->dpi.activeIndex;
+                setActiveDpiIndex(0);
+            } else if (m_dpiBeforeShift >= 0 && m_dpiBeforeShift < count) {
+                setActiveDpiIndex(m_dpiBeforeShift);
+                m_dpiBeforeShift = -1;
+            }
+            break;
+        case SpecialAction::ProfileCycle:
+            if (pressed && m_profileManager.profiles().size() > 1) {
+                const auto& list = m_profileManager.profiles();
+                for (size_t i = 0; i < list.size(); ++i) {
+                    if (list[i].id == m_profileManager.activeProfileId()) {
+                        selectProfile(list[(i + 1) % list.size()].id, true);
+                        break;
+                    }
+                }
+            }
+            break;
     }
 }
 

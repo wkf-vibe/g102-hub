@@ -119,7 +119,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             text: appController.onboardMemoryMode
                                   ? "读取板载 Flash，退出软件也生效"
-                                  : "RGB / DPI / 回报率全部实时生效"
+                                  : "RGB / DPI / 改键与宏全部实时生效"
                             font.pixelSize: 10
                             opacity: 0.65
                             color: textColor

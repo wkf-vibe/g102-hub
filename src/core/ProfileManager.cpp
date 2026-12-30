@@ -92,6 +92,7 @@ QJsonObject buttonToJson(const ButtonBinding& b) {
         steps.append(so);
     }
     o["macroSteps"] = steps;
+    o["macroTrigger"] = static_cast<int>(b.macroTrigger);
     return o;
 }
 
@@ -102,6 +103,7 @@ ButtonBinding buttonFromJson(const QJsonObject& o, const ButtonBinding& fallback
     b.code = static_cast<uint16_t>(o.value("code").toInt(fallback.code));
     b.modifiers = static_cast<uint8_t>(o.value("modifiers").toInt(0));
     b.label = o.value("label").toString(fallback.label);
+    b.macroTrigger = static_cast<MacroTriggerMode>(o.value("macroTrigger").toInt(0));
     const auto steps = o.value("macroSteps").toArray();
     for (const auto& sv : steps) {
         const auto so = sv.toObject();

@@ -93,12 +93,19 @@ struct MacroStep {
     int delayMs = 20;         // Used for DelayMs or inter-step delay
 };
 
+enum class MacroTriggerMode : int {
+    PlayOnce = 0,        // Execute once on press
+    RepeatWhileHeld = 1, // Loop while button is held down (software mode)
+    ToggleRepeat = 2,    // Press once to start looping, press again to stop (software mode)
+};
+
 struct ButtonBinding {
     ButtonActionType type = ButtonActionType::MouseButton;
     uint16_t code = 1;        // Mouse button 1..5 / HID key usage / Consumer usage / SpecialAction
     uint8_t modifiers = 0;    // Keyboard modifiers bitmask
     QString label;            // Human-friendly label
     std::vector<MacroStep> macroSteps;
+    MacroTriggerMode macroTrigger = MacroTriggerMode::PlayOnce;
 };
 
 struct MouseProfile {

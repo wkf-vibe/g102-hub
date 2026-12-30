@@ -2,6 +2,7 @@
 
 #include "core/ActiveWindowService.h"
 #include "core/ProfileManager.h"
+#include "core/SoftwareInputEngine.h"
 #include "core/SoftwareRgbEngine.h"
 #include "hid/G102Protocol.h"
 #include "hid/HidTransport.h"
@@ -36,6 +37,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool autostartEnabled READ autostartEnabled WRITE setAutostartEnabled NOTIFY automationChanged)
     Q_PROPERTY(bool kwinScriptInstalled READ kwinScriptInstalled NOTIFY automationChanged)
     Q_PROPERTY(bool onboardMemoryMode READ onboardMemoryMode WRITE setOnboardMemoryMode NOTIFY modeChanged)
+    Q_PROPERTY(bool softwareInputRunning READ softwareInputRunning NOTIFY softwareInputStateChanged)
+    Q_PROPERTY(QString softwareInputError READ softwareInputError NOTIFY softwareInputStateChanged)
 
     // Sensitivity (DPI & Report Rate)
     Q_PROPERTY(QVariantList dpiLevels READ dpiLevelsVariant NOTIFY activeProfileChanged)
@@ -86,6 +89,8 @@ public:
     bool kwinScriptInstalled() const;
     bool onboardMemoryMode() const { return m_profileManager.onboardMemoryMode(); }
     void setOnboardMemoryMode(bool onboard);
+    bool softwareInputRunning() const { return m_softwareInput.isRunning(); }
+    QString softwareInputError() const { return m_softwareInput.lastError(); }
 
     QVariantList dpiLevelsVariant() const;
     int activeDpiIndex() const;
@@ -146,6 +151,7 @@ public:
     Q_INVOKABLE void removeMacroStep(int buttonIndex, int stepIndex);
     Q_INVOKABLE void moveMacroStep(int buttonIndex, int fromIndex, int toIndex);
     Q_INVOKABLE void clearMacroSteps(int buttonIndex);
+    Q_INVOKABLE void setMacroTriggerMode(int buttonIndex, int triggerMode);
     Q_INVOKABLE void resetButtonToDefault(int buttonIndex);
 
     // Profile operations
@@ -171,12 +177,14 @@ signals:
     void activeProfileChanged();
     void automationChanged();
     void modeChanged();
+    void softwareInputStateChanged();
     void previewZonesChanged();
     void selectedButtonChanged();
 
 private slots:
     void onSoftwareRgbFrame(const QColor& left, const QColor& center, const QColor& right, int brightness);
     void onActiveWindowChanged(const QString& resourceClass, const QString& caption);
+    void onSpecialActionTriggered(int actionCode, bool pressed);
     void onPreviewTick();
 
 private:
@@ -185,13 +193,16 @@ private:
     void setStatus(const QString& msg);
     void syncRgbToDevice();
     void syncSoftwareEngineState();
+    void syncSoftwareInputState();
     QString autostartFilePath() const;
 
     hid::HidapiTransport m_transport;
     hid::G102Protocol m_protocol;
     ProfileManager m_profileManager;
     SoftwareRgbEngine m_softwareRgb;
+    SoftwareInputEngine m_softwareInput;
     ActiveWindowService m_activeWindowService;
+    int m_dpiBeforeShift = -1;
 
     bool m_connected = false;
     QString m_deviceName = QStringLiteral("G102 LIGHTSYNC (未连接)");
