@@ -363,7 +363,9 @@ void AppController::syncRgbToDevice() {
     if (!p) return;
     syncSoftwareEngineState();
     if (m_connected && p->rgb.mode != RgbMode::SoftwareFlow) {
-        m_protocol.applyHardwareRgb(p->rgb, false);
+        if (!m_protocol.applyHardwareRgb(p->rgb, true)) {
+            setStatus(QStringLiteral("实时同步 RGB 失败: %1").arg(QString::fromStdString(m_protocol.lastError())));
+        }
     }
 }
 

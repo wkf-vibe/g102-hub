@@ -228,14 +228,15 @@ std::optional<uint8_t> G102Protocol::resolveRgbFeatureIndex() {
     return std::nullopt;
 }
 
-bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool persist) {
+bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool /*persist*/) {
     auto featIdxOpt = resolveRgbFeatureIndex();
     if (!featIdxOpt) {
         m_lastError = "设备不支持 0x8071/0x8070 RGB 控制特征";
         return false;
     }
     const uint8_t featIdx = *featIdxOpt;
-    const uint8_t persistByte = persist ? 0x01 : 0x00;
+    // On G102 LIGHTSYNC (0x8071), p[15]=0x01 commits the effect immediately to the LEDs.
+    const uint8_t applyNowByte = 0x01;
     const uint16_t speed = static_cast<uint16_t>(std::clamp(rgb.speedMs, 1000, 20000));
     const uint8_t brightness = static_cast<uint8_t>(std::clamp(rgb.brightness, 0, 100));
 
@@ -243,12 +244,16 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool persist) {
         return setLightsyncZonesDirect(rgb.zoneColors, rgb.brightness);
     }
 
+    // Release 0x8081 direct software override so 0x8071 hardware effects take effect immediately
+    const std::array<uint8_t, 2> hwCtrl{0x00, 0x00};
+    m_hidpp.request(featIdx, 0x07, hwCtrl, 150);
+
     std::array<uint8_t, 16> p{};
-    p[0] = 0x00; // zone 0 / global
+    p[0] = 0x00; // cluster 0
     switch (rgb.mode) {
         case core::RgbMode::Off: {
             p[1] = 0x00;
-            p[15] = persistByte;
+            p[15] = applyNowByte;
             break;
         }
         case core::RgbMode::Solid: {
@@ -257,7 +262,7 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool persist) {
             p[2] = static_cast<uint8_t>(c.red());
             p[3] = static_cast<uint8_t>(c.green());
             p[4] = static_cast<uint8_t>(c.blue());
-            p[15] = persistByte;
+            p[15] = applyNowByte;
             break;
         }
         case core::RgbMode::Cycle: {
@@ -265,7 +270,7 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool persist) {
             p[7] = static_cast<uint8_t>((speed >> 8) & 0xFF);
             p[8] = static_cast<uint8_t>(speed & 0xFF);
             p[9] = brightness;
-            p[15] = persistByte;
+            p[15] = applyNowByte;
             break;
         }
         case core::RgbMode::Breathing: {
@@ -277,7 +282,7 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool persist) {
             p[5] = static_cast<uint8_t>((speed >> 8) & 0xFF);
             p[6] = static_cast<uint8_t>(speed & 0xFF);
             p[8] = brightness;
-            p[15] = persistByte;
+            p[15] = applyNowByte;
             break;
         }
         case core::RgbMode::Wave: {
@@ -287,7 +292,7 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool persist) {
             p[9] = static_cast<uint8_t>(speed & 0xFF);
             p[10] = (rgb.waveDirection == core::WaveDirection::RightToLeft) ? 0x06 : 0x01;
             p[11] = brightness;
-            p[15] = persistByte;
+            p[15] = applyNowByte;
             break;
         }
         case core::RgbMode::TripleBlend:
@@ -304,41 +309,49 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool persist) {
 }
 
 bool G102Protocol::setLightsyncZonesDirect(const std::array<QColor, 3>& zones, int brightness) {
-    auto featIdxOpt = resolveRgbFeatureIndex();
-    if (!featIdxOpt) {
-        m_lastError = "设备不支持 0x8071/0x8070 RGB 控制特征";
-        return false;
-    }
-    const uint8_t featIdx = *featIdxOpt;
+    auto feat8071 = resolveRgbFeatureIndex();
+    auto feat8081 = m_hidpp.getFeature(0x8081);
 
-    // G102 LIGHTSYNC 3-zone blend / direct frame (used both for TripleBlend and SoftwareFlow)
-    // Enable direct/software control first if needed, then push 3 zones (left, middle, right) in one long packet.
     const QColor c0 = scaleColor(zones[0], brightness);
     const QColor c1 = scaleColor(zones[1], brightness);
     const QColor c2 = scaleColor(zones[2], brightness);
 
-    std::array<uint8_t, 16> p{};
-    p[0] = 0x00;
-    p[1] = 0x01; // zone 0 (left)
-    p[2] = static_cast<uint8_t>(c0.red());
-    p[3] = static_cast<uint8_t>(c0.green());
-    p[4] = static_cast<uint8_t>(c0.blue());
-    p[5] = 0x02; // zone 1 (center)
-    p[6] = static_cast<uint8_t>(c1.red());
-    p[7] = static_cast<uint8_t>(c1.green());
-    p[8] = static_cast<uint8_t>(c1.blue());
-    p[9] = 0x03; // zone 2 (right)
-    p[10] = static_cast<uint8_t>(c2.red());
-    p[11] = static_cast<uint8_t>(c2.green());
-    p[12] = static_cast<uint8_t>(c2.blue());
+    // Enable software RGB override on 0x8071 (cluster 0, swControl=1)
+    if (feat8071) {
+        const std::array<uint8_t, 2> swCtrl{0x00, 0x01};
+        m_hidpp.sendRawLong(*feat8071, 0x07, swCtrl);
+    }
 
-    // Function 0x03 on G102 LIGHTSYNC RGB feature updates the 3-zone blend colors directly.
-    // Fire-and-forget long report keeps frame rate smooth without blocking UI.
-    if (!m_hidpp.sendRawLong(featIdx, 0x03, p)) {
-        m_lastError = m_transport.lastError();
+    if (feat8081) {
+        // 0x8081 (PerKeyLightingV2) fn=0x06 sets individual LED/zone colors (id, R, G, B) up to 4 per packet
+        // G102 LIGHTSYNC has 3 zones: 0x01 (left), 0x02 (center), 0x03 (right)
+        std::array<uint8_t, 16> p{};
+        p[0] = 0x01; p[1] = static_cast<uint8_t>(c0.red()); p[2] = static_cast<uint8_t>(c0.green()); p[3] = static_cast<uint8_t>(c0.blue());
+        p[4] = 0x02; p[5] = static_cast<uint8_t>(c1.red()); p[6] = static_cast<uint8_t>(c1.green()); p[7] = static_cast<uint8_t>(c1.blue());
+        p[8] = 0x03; p[9] = static_cast<uint8_t>(c2.red()); p[10] = static_cast<uint8_t>(c2.green()); p[11] = static_cast<uint8_t>(c2.blue());
+        p[12] = 0xFF; // end marker
+        if (!m_hidpp.sendRawLong(feat8081->index, 0x06, p)) {
+            m_lastError = m_transport.lastError();
+            return false;
+        }
+        // fn=0x07 commits the updated LED frame immediately
+        const std::array<uint8_t, 1> commit{0x00};
+        return m_hidpp.sendRawLong(feat8081->index, 0x07, commit);
+    }
+
+    if (!feat8071) {
+        m_lastError = "设备不支持 0x8071/0x8081 RGB 控制特征";
         return false;
     }
-    return true;
+
+    // Fallback: apply center color as solid immediately
+    std::array<uint8_t, 16> p{};
+    p[0] = 0x00; p[1] = 0x01;
+    p[2] = static_cast<uint8_t>(c1.red());
+    p[3] = static_cast<uint8_t>(c1.green());
+    p[4] = static_cast<uint8_t>(c1.blue());
+    p[15] = 0x01;
+    return m_hidpp.sendRawLong(*feat8071, 0x01, p);
 }
 
 std::optional<uint8_t> G102Protocol::getOnboardMode() {

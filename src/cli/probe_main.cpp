@@ -1,10 +1,13 @@
 #include "hid/G102Protocol.h"
 #include "hid/HidTransport.h"
+#include "hid/Hidpp20.h"
 
 #include <cstdio>
+#include <cstring>
 #include <iostream>
 
-int main() {
+int main(int argc, char** argv) {
+    bool testRgb = (argc > 1 && std::strcmp(argv[1], "--test-rgb") == 0);
     g102::hid::HidapiTransport transport;
     auto devices = transport.enumerateG102Devices();
 
@@ -56,6 +59,26 @@ int main() {
             }
             const uint16_t storedCrc = static_cast<uint16_t>((static_cast<uint16_t>((*sec1)[sec1->size() - 2]) << 8) | (*sec1)[sec1->size() - 1]);
             std::printf("  末尾 CRC16: stored=0x%04X\n", storedCrc);
+        }
+    }
+
+    if (testRgb) {
+        g102::hid::Hidpp20 hidpp(transport);
+        auto f8071 = hidpp.getFeature(0x8071);
+        auto f8081 = hidpp.getFeature(0x8081);
+        if (f8071) {
+            std::printf("\n--- 0x8071 (idx=0x%02X) 函数扫描 ---\n", f8071->index);
+            for (uint8_t fn = 0; fn <= 0x0A; ++fn) {
+                auto r = hidpp.request(f8071->index, fn);
+                std::printf("  0x8071 fn=0x%02X ok=%d err=%s\n", fn, r.ok, r.errorMessage.c_str());
+            }
+        }
+        if (f8081) {
+            std::printf("\n--- 0x8081 (idx=0x%02X) 函数扫描 ---\n", f8081->index);
+            for (uint8_t fn = 0; fn <= 0x0A; ++fn) {
+                auto r = hidpp.request(f8081->index, fn);
+                std::printf("  0x8081 fn=0x%02X ok=%d err=%s\n", fn, r.ok, r.errorMessage.c_str());
+            }
         }
     }
 
