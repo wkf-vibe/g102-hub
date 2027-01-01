@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  package-arch:
+    name: Build Release Bundle (Arch Linux)
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git cmake ninja pkgconf tar \
+            qt6-base qt6-declarative hidapi
+
+      - uses: actions/checkout@v4
+
+      - name: Configure, Build & Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: Create release archive
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          STAGE="dist/g102-hub-${TAG}-linux-x86_64"
+          mkdir -p "${STAGE}/bin" "${STAGE}/packaging" "${STAGE}/kwin-script"
+          cp build/g102-hub build/g102-probe "${STAGE}/bin/"
+          cp packaging/70-g102-hub.rules packaging/g102-hub.desktop packaging/PKGBUILD "${STAGE}/packaging/"
+          cp -r kwin-script/* "${STAGE}/kwin-script/"
+          cp LICENSE README.md README.zh_CN.md "${STAGE}/"
+          mkdir -p release-assets
+          tar -C dist -czf "release-assets/g102-hub-${TAG}-linux-x86_64.tar.gz" "g102-hub-${TAG}-linux-x86_64"
+          (cd release-assets && sha256sum "g102-hub-${TAG}-linux-x86_64.tar.gz" > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets/
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: package-arch
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            release-assets/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "G102 Hub ${GITHUB_REF_NAME}" \
+            --generate-notes
