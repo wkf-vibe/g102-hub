@@ -1,10 +1,10 @@
-# Maintainer: G102 Hub
+# Maintainer: wuko233 <https://github.com/wuko233>
 pkgname=g102-hub
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Native Linux Qt6/QML control center for Logitech G102/G203 LIGHTSYNC (046d:c092) on KDE Plasma"
 arch=('x86_64')
-url="https://localhost/g102-hub"
+url="https://github.com/wuko233/g102-hub"
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'hidapi')
 makedepends=('cmake' 'ninja' 'pkgconf')
@@ -23,4 +23,5 @@ check() {
 
 package() {
     DESTDIR="${pkgdir}" cmake --install "${srcdir}/build"
+    install -Dm644 "${startdir}/../LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }
