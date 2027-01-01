@@ -6,6 +6,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QUrl>
 #include <QWindow>
 
 int main(int argc, char* argv[]) {
@@ -31,7 +32,11 @@ int main(int argc, char* argv[]) {
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appController"), &controller);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     engine.loadFromModule(QStringLiteral("G102Hub"), QStringLiteral("Main"));
+#else
+    engine.load(QUrl(QStringLiteral("qrc:/G102Hub/src/qml/Main.qml")));
+#endif
 
     if (engine.rootObjects().isEmpty()) {
         return -1;
