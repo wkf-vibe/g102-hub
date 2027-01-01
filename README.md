@@ -54,7 +54,7 @@ sudo dnf install cmake ninja-build pkgconf-pkg-config qt6-qtbase-devel qt6-qtdec
 
 ### 方式一：一键脚本安装（推荐，自动配置 udev 权限与 KWin 6 脚本）
 ```bash
-git clone https://github.com/wuko233/g102-hub.git
+git clone https://github.com/wkf-vibe/g102-hub.git
 cd g102-hub
 ./packaging/install.sh
 ```
