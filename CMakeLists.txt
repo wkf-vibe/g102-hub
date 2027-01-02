@@ -18,6 +18,7 @@ find_package(Qt6 REQUIRED COMPONENTS
 
 qt_standard_project_setup()
 if(COMMAND qt_policy)
+    qt_policy(SET QTP0001 NEW)
     qt_policy(SET QTP0004 NEW)
 endif()
 
@@ -97,5 +98,5 @@ add_test(NAME test_protocol COMMAND test_protocol)
 include(GNUInstallDirs)
 install(TARGETS g102-hub g102-probe RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES packaging/g102-hub.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES packaging/70-g102-hub.rules DESTINATION /usr/lib/udev/rules.d)
+install(FILES packaging/70-g102-hub.rules DESTINATION ${CMAKE_INSTALL_LIBDIR}/udev/rules.d)
 install(DIRECTORY kwin-script/ DESTINATION ${CMAKE_INSTALL_DATADIR}/kwin/scripts/g102hub-window-watcher)

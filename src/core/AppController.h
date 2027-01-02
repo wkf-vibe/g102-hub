@@ -123,6 +123,7 @@ public:
     // Invokable actions from QML & Tray
     Q_INVOKABLE bool reconnectDevice();
     Q_INVOKABLE bool applyActiveProfileToHardware(bool writeToOnboard = true);
+    Q_INVOKABLE void setWindowVisible(bool visible);
 
     // Sensitivity operations
     Q_INVOKABLE void setDpiLevel(int index, int dpi);
@@ -185,11 +186,14 @@ private slots:
     void onSoftwareRgbFrame(const QColor& left, const QColor& center, const QColor& right, int brightness);
     void onActiveWindowChanged(const QString& resourceClass, const QString& caption);
     void onSpecialActionTriggered(int actionCode, bool pressed);
+    void onInputDeviceDisconnected();
+    void onReconnectTick();
     void onPreviewTick();
 
 private:
     MouseProfile* currentProfile();
     const MouseProfile* currentProfile() const;
+    bool wouldLeaveNoLeftClick(int buttonIndex, ButtonActionType nextType, uint16_t nextCode) const;
     void setStatus(const QString& msg);
     void syncRgbToDevice();
     void syncSoftwareEngineState();
@@ -217,6 +221,8 @@ private:
         QColor(0xFF, 0x2E, 0x93),
     };
     QTimer m_previewTimer;
+    QTimer m_reconnectTimer;
+    bool m_windowVisible = true;
     double m_previewPhase = 0.0;
 };
 

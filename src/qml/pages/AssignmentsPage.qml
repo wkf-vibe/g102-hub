@@ -13,6 +13,25 @@ ScrollView {
     readonly property var keyList: appController.commonKeyboardKeys()
     readonly property var mediaList: appController.commonMediaKeys()
 
+    function syncEditorControls() {
+        if (!currentButton) return;
+        actionTypeCombo.currentIndex = currentButton.type;
+        modCtrl.checked = (currentButton.modifiers & 1) !== 0;
+        modShift.checked = (currentButton.modifiers & 2) !== 0;
+        modAlt.checked = (currentButton.modifiers & 4) !== 0;
+        modMeta.checked = (currentButton.modifiers & 8) !== 0;
+        if (currentButton.type === 1) {
+            for (var i = 0; i < keyList.length; ++i) {
+                if (keyList[i].code === currentButton.code) {
+                    keyCombo.currentIndex = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    onCurrentButtonChanged: syncEditorControls()
+
     ColumnLayout {
         width: root.availableWidth
         spacing: 16
@@ -79,6 +98,15 @@ ScrollView {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 12
+
+                Label {
+                    visible: !appController.onboardMemoryMode && appController.selectedButtonIndex === 5
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    opacity: 0.8
+                    text: "提示：软件实时模式下，第 6 键（DPI 键）默认保持固件 DPI 切换；如需将其重映射为其他快捷键或宏，修改后请点击左下角写入板载内存并在板载模式下使用。"
+                }
 
                 RowLayout {
                     Layout.fillWidth: true

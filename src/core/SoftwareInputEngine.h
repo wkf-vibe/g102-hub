@@ -37,6 +37,7 @@ public:
 
 signals:
     void runningChanged();
+    void deviceDisconnected();
     void specialActionTriggered(int actionCode, bool pressed);
     void errorOccurred(const QString& message);
 

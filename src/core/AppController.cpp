@@ -22,6 +22,8 @@ AppController::AppController(QObject* parent)
             this, &AppController::onSoftwareRgbFrame);
     connect(&m_softwareInput, &SoftwareInputEngine::runningChanged,
             this, &AppController::softwareInputStateChanged);
+    connect(&m_softwareInput, &SoftwareInputEngine::deviceDisconnected,
+            this, &AppController::onInputDeviceDisconnected, Qt::QueuedConnection);
     connect(&m_softwareInput, &SoftwareInputEngine::errorOccurred,
             this, [this](const QString& msg) {
                 emit softwareInputStateChanged();
@@ -34,10 +36,13 @@ AppController::AppController(QObject* parent)
 
     m_activeWindowService.registerService();
 
-    // Smooth 30 FPS local preview timer for hardware animated modes (Cycle / Breathe / Wave)
+    // Smooth 30 FPS local preview timer (automatically paused while minimized to tray)
     m_previewTimer.setInterval(33);
     connect(&m_previewTimer, &QTimer::timeout, this, &AppController::onPreviewTick);
-    m_previewTimer.start();
+
+    // Low-frequency hotplug/resume reconnect timer (only runs while disconnected)
+    m_reconnectTimer.setInterval(3000);
+    connect(&m_reconnectTimer, &QTimer::timeout, this, &AppController::onReconnectTick);
 
     reconnectDevice();
     syncSoftwareEngineState();
@@ -88,6 +93,7 @@ bool AppController::reconnectDevice() {
         }
         syncSoftwareEngineState();
         syncSoftwareInputState();
+        m_reconnectTimer.stop();
         emit deviceStateChanged();
         return true;
     }
@@ -96,8 +102,36 @@ bool AppController::reconnectDevice() {
     m_deviceName = QStringLiteral("G102 LIGHTSYNC (未连接)");
     m_firmwareVersion = QStringLiteral("-");
     setStatus(QString::fromStdString(m_protocol.lastError()));
+    if (!m_reconnectTimer.isActive()) {
+        m_reconnectTimer.start();
+    }
     emit deviceStateChanged();
     return false;
+}
+
+void AppController::setWindowVisible(bool visible) {
+    m_windowVisible = visible;
+    if (visible) {
+        if (!m_previewTimer.isActive()) {
+            m_previewTimer.start();
+        }
+        onPreviewTick();
+    } else {
+        m_previewTimer.stop();
+    }
+}
+
+bool AppController::wouldLeaveNoLeftClick(int buttonIndex, ButtonActionType nextType, uint16_t nextCode) const {
+    const auto* p = currentProfile();
+    if (!p) return false;
+    for (int i = 0; i < kButtonCount; ++i) {
+        const ButtonActionType t = (i == buttonIndex) ? nextType : p->buttons[i].type;
+        const uint16_t c = (i == buttonIndex) ? nextCode : p->buttons[i].code;
+        if (t == ButtonActionType::MouseButton && c == 1) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool AppController::applyActiveProfileToHardware(bool writeToOnboard) {
@@ -558,9 +592,16 @@ void AppController::setSoftwareFps(int fps) {
 void AppController::setButtonBinding(int buttonIndex, int actionType, int code, int modifiers, const QString& label) {
     auto* p = currentProfile();
     if (!p || buttonIndex < 0 || buttonIndex >= kButtonCount) return;
+    const auto nextType = static_cast<ButtonActionType>(std::clamp(actionType, 0, 5));
+    const auto nextCode = static_cast<uint16_t>(std::max(0, code));
+    if (wouldLeaveNoLeftClick(buttonIndex, nextType, nextCode)) {
+        setStatus(QStringLiteral("安全保护：至少需要保留一个按键作为左键，防止无法点击界面（可先将其他键设为左键后再修改）"));
+        emit activeProfileChanged();
+        return;
+    }
     auto& b = p->buttons[buttonIndex];
-    b.type = static_cast<ButtonActionType>(std::clamp(actionType, 0, 5));
-    b.code = static_cast<uint16_t>(std::max(0, code));
+    b.type = nextType;
+    b.code = nextCode;
     b.modifiers = static_cast<uint8_t>(modifiers & 0xFF);
     b.label = label;
     m_profileManager.save();
@@ -571,6 +612,11 @@ void AppController::setButtonBinding(int buttonIndex, int actionType, int code, 
 void AppController::addMacroStep(int buttonIndex, int stepType, int code, int modifiers, int delayMs) {
     auto* p = currentProfile();
     if (!p || buttonIndex < 0 || buttonIndex >= kButtonCount) return;
+    if (wouldLeaveNoLeftClick(buttonIndex, ButtonActionType::Macro, 0)) {
+        setStatus(QStringLiteral("安全保护：不能将唯一的左键绑定为宏，请先保留其他左键"));
+        emit activeProfileChanged();
+        return;
+    }
     MacroStep s;
     s.type = static_cast<MacroStepType>(std::clamp(stepType, 0, 4));
     s.code = static_cast<uint16_t>(std::max(0, code));
@@ -821,6 +867,32 @@ void AppController::onSpecialActionTriggered(int actionCode, bool pressed) {
                 }
             }
             break;
+    }
+}
+
+void AppController::onInputDeviceDisconnected() {
+    m_softwareInput.stop();
+    m_softwareRgb.stop();
+    m_protocol.disconnect();
+    m_connected = false;
+    m_deviceName = QStringLiteral("G102 LIGHTSYNC (已断开，等待重连)");
+    setStatus(QStringLiteral("检测到 G102 断开或系统休眠，正在自动等待重连..."));
+    emit deviceStateChanged();
+    if (!m_reconnectTimer.isActive()) {
+        m_reconnectTimer.start();
+    }
+}
+
+void AppController::onReconnectTick() {
+    if (!m_connected) {
+        reconnectDevice();
+    } else if (!onboardMemoryMode() && !m_softwareInput.isRunning()) {
+        syncSoftwareInputState();
+        if (m_softwareInput.isRunning()) {
+            m_reconnectTimer.stop();
+        }
+    } else {
+        m_reconnectTimer.stop();
     }
 }
 

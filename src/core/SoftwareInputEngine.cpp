@@ -248,16 +248,19 @@ void SoftwareInputEngine::eventLoop() {
     pfd.fd = m_evdevFd;
     pfd.events = POLLIN;
 
+    bool unexpectedDisconnect = false;
     while (m_running.load()) {
         int ret = ::poll(&pfd, 1, 50);
         if (ret < 0) {
             if (errno == EINTR) continue;
+            unexpectedDisconnect = true;
             break;
         }
         if (ret == 0) {
             continue;
         }
         if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            unexpectedDisconnect = true;
             break;
         }
 
@@ -275,6 +278,14 @@ void SoftwareInputEngine::eventLoop() {
             // Passthrough motion, scroll wheels, MSC_SCAN, SYN_REPORT with minimal latency
             emitUinputEvent(ev.type, ev.code, ev.value);
         }
+    }
+
+    if (unexpectedDisconnect && m_running.load()) {
+        {
+            std::lock_guard<std::mutex> lock(m_errorMutex);
+            m_lastError = QStringLiteral("检测到鼠标断开或休眠，等待重新连接...");
+        }
+        emit deviceDisconnected();
     }
 }
 

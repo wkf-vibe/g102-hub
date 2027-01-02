@@ -27,6 +27,8 @@ ApplicationWindow {
 
     color: bgColor
 
+    onVisibleChanged: appController.setWindowVisible(visible)
+
     onClosing: function(close) {
         // Minimize to KDE system tray instead of exiting
         close.accepted = false;

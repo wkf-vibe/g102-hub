@@ -88,10 +88,12 @@ public:
 
 private:
     std::optional<uint8_t> resolveRgbFeatureIndex();
+    void ensureSoftwareRgbEnabled(uint8_t feat8071Index);
 
     IHidTransport& m_transport;
     Hidpp20 m_hidpp;
     std::string m_lastError;
+    bool m_swRgbEnabled = false;
 };
 
 } // namespace g102::hid

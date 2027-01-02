@@ -25,6 +25,7 @@ G102Protocol::G102Protocol(IHidTransport& transport)
 bool G102Protocol::connect(const std::string& path) {
     m_lastError.clear();
     m_hidpp.clearFeatureCache();
+    m_swRgbEnabled = false;
     if (!m_transport.open(path)) {
         m_lastError = m_transport.lastError();
         return false;
@@ -35,6 +36,7 @@ bool G102Protocol::connect(const std::string& path) {
 void G102Protocol::disconnect() {
     m_transport.close();
     m_hidpp.clearFeatureCache();
+    m_swRgbEnabled = false;
 }
 
 bool G102Protocol::isConnected() const {
@@ -228,6 +230,17 @@ std::optional<uint8_t> G102Protocol::resolveRgbFeatureIndex() {
     return std::nullopt;
 }
 
+void G102Protocol::ensureSoftwareRgbEnabled(uint8_t feat8071Index) {
+    if (m_swRgbEnabled) {
+        return;
+    }
+    // Enable software lighting control on G102 LIGHTSYNC (OpenRGB: 11 FF 0E 50 01 03 07)
+    const std::array<uint8_t, 3> enableSw{0x01, 0x03, 0x07};
+    if (m_hidpp.request(feat8071Index, 0x05, enableSw, 100).ok) {
+        m_swRgbEnabled = true;
+    }
+}
+
 bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool /*persist*/) {
     auto featIdxOpt = resolveRgbFeatureIndex();
     if (!featIdxOpt) {
@@ -238,9 +251,7 @@ bool G102Protocol::applyHardwareRgb(const core::RgbConfig& rgb, bool /*persist*/
     const uint16_t speed = static_cast<uint16_t>(std::clamp(rgb.speedMs, 1000, 20000));
     const uint8_t brightness = static_cast<uint8_t>(std::clamp(rgb.brightness, 1, 100));
 
-    // Enable software lighting control on G102 LIGHTSYNC (OpenRGB: 11 FF 0E 50 01 03 07)
-    const std::array<uint8_t, 3> enableSw{0x01, 0x03, 0x07};
-    m_hidpp.request(featIdx, 0x05, enableSw, 100);
+    ensureSoftwareRgbEnabled(featIdx);
 
     if (rgb.mode == core::RgbMode::TripleBlend) {
         return setLightsyncZonesDirect(rgb.zoneColors, rgb.brightness);
@@ -318,10 +329,9 @@ bool G102Protocol::setLightsyncZonesDirect(const std::array<QColor, 3>& zones, i
     const QColor c1 = scaleColor(zones[1], brightness);
     const QColor c2 = scaleColor(zones[2], brightness);
 
-    // Ensure software lighting control is active (OpenRGB: 11 FF 0E 50 01 03 07)
+    // Ensure software lighting control is active once (no redundant packet per animation frame)
     if (feat8071) {
-        const std::array<uint8_t, 3> enableSw{0x01, 0x03, 0x07};
-        m_hidpp.sendRawLong(*feat8071, 0x05, enableSw);
+        ensureSoftwareRgbEnabled(*feat8071);
     }
 
     if (feat8081) {
@@ -371,6 +381,9 @@ bool G102Protocol::setOnboardMode(bool onboard) {
     if (!r.ok) {
         m_lastError = r.errorMessage;
         return false;
+    }
+    if (onboard) {
+        m_swRgbEnabled = false;
     }
     return true;
 }
